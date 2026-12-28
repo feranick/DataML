@@ -111,7 +111,11 @@ class Normalizer(object):
         
     # Column by column, format as vertical stacks of singles
     def transform_inverse(self,V):
-        return self.min + V * (self.max - self.min) / self.YnormTo
+        restored = self.min + V * (self.max - self.min) / self.YnormTo
+        if not self.normalizeLabel:
+            # transform() leaves the target in its original units.
+            restored[..., 0] = np.broadcast_to(V, restored.shape)[..., 0]
+        return restored
 
     def save(self):
         with open(self.norm_file, 'wb') as f:
