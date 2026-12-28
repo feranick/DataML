@@ -876,6 +876,9 @@ def generateData(dP, autoencoder, A, M, norm):
     #normDae = autoencoder.predict(seeds)
     #-----------------
 
+    # Keep each seed's target, including sampled rows, at its original precision.
+    normDae = np.column_stack((seeds[:, 0], normDae[:, 1:]))
+
     # ---------------------------------------------------------------
     # Discrete columns cannot be reliably reproduced by the autoencoder:
     # the reconstruction drifts off the real steps (badly so for
