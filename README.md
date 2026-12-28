@@ -245,6 +245,8 @@ Once models are trained trained, prediction on individual files can be made usin
 INI configuration examples for DAE
 ==================================
 
+`keepSeedLabel` (DAE and VAE, default `False`): each generated row keeps the label the autoencoder reconstructs from its features. Set it to `True` to give each generated row instead the exact label of the real sample it was cloned from (generated rows then carry only measured label values). Recommended with `normalizeLabel = False`, where labels are reconstructed in raw units and can be unreliable (e.g. a `sigmoid` output cannot exceed 1). Older `ini` files without it behave as `False`.
+
 ## Under-complete DAE (><)
 ```
 [Parameters]
@@ -278,6 +280,7 @@ excludeZeroLabels = True
 removeSpurious = True
 normalize = True
 normalizeLabel = True
+keepSeedLabel = False
 plotAugmData = True
 stopAtBest = False
 saveBestModel = True
@@ -316,6 +319,7 @@ excludeZeroLabels = True
 removeSpurious = True
 normalize = True
 normalizeLabel = True
+keepSeedLabel = False
 plotAugmData = True
 stopAtBest = False
 saveBestModel = True
@@ -355,6 +359,7 @@ excludeZeroLabels = True
 removeSpurious = True
 normalize = True
 normalizeLabel = True
+keepSeedLabel = False
 discreteThreshold = 5
 plotAugmData = False
 stopAtBest = False

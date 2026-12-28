@@ -109,6 +109,7 @@ class Conf():
             'removeSpurious' : True,
             'normalize' : True,
             'normalizeLabel' : True,
+            'keepSeedLabel' : False,
             'discreteThreshold' : 5,
             'plotAugmData' : False,
             'stopAtBest' : False,
@@ -152,6 +153,8 @@ class Conf():
             self.removeSpurious = self.conf.getboolean('Parameters','removeSpurious')
             self.normalize = self.conf.getboolean('Parameters','normalize')
             self.normalizeLabel = self.conf.getboolean('Parameters','normalizeLabel')
+            # Optional (older ini files lack it): off = labels as reconstructed
+            self.keepSeedLabel = self.conf.getboolean('Parameters','keepSeedLabel', fallback=False)
             self.discreteThreshold = self.conf.getint('Parameters','discreteThreshold', fallback=5)
             self.plotAugmData = self.conf.getboolean('Parameters','plotAugmData')
             self.stopAtBest = self.conf.getboolean('Parameters','stopAtBest')
@@ -892,6 +895,20 @@ def generateData(dP, autoencoder, A, M, norm):
         if len(unique_vals) <= dP.discreteThreshold:
             normDae[:, i] = seeds[:, i]
 
+    # ---------------------------------------------------------------
+    # Label of each generated row. Default (keepSeedLabel = False): the
+    # one the autoencoder reconstructs from the row's features, so labels
+    # follow the learned label-feature relation. With keepSeedLabel =
+    # True: the exact label of the real row the seed was cloned from
+    # (generated rows then carry only measured label values). Use it
+    # when the reconstructed label is unreliable, e.g. normalizeLabel =
+    # False, where the label is rebuilt in raw units (out of reach of a
+    # sigmoid output, and losing precision in float32 when very large).
+    # column_stack keeps the seed labels in float64.
+    # ---------------------------------------------------------------
+    if dP.keepSeedLabel:
+        normDae = np.column_stack((seeds[:, 0], normDae[:, 1:]))
+
     if dP.postGenerationNoise:
         noise = np.random.normal(loc=0.0, scale=dP.postGenerationNoiseMax, size=normDae.shape)
         # Protect Label and Discrete features from post-generation noise
@@ -1044,6 +1061,10 @@ def printParam(dP):
     print('  Remove Spurious:',dP.removeSpurious)
     print('  Normalize:',dP.normalize)
     print('  Normalize Label:',dP.normalizeLabel)
+    print('  Keep Seed Label:',dP.keepSeedLabel)
+    if not dP.normalizeLabel and not dP.keepSeedLabel:
+        print('  \033[1mNote: with normalizeLabel = False, generated labels are rebuilt in raw units\n'
+              '  and may be unreliable (e.g. above 1 with a sigmoid output): consider keepSeedLabel = True\033[0m')
 
     print('  Metric for Best Model:', dP.metricBestModel)
     
