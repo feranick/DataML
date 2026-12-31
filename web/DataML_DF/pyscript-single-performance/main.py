@@ -144,6 +144,35 @@ async def getFile(folder, file, bin):
         data = await fetch(url).text()
     return data
 
+
+async def load_pickle(folder, filename):
+    filename = filename.lstrip("/")
+    try:
+        data = await getFile(folder, filename, True)
+        return pickle.loads(data)
+    except Exception as e:
+        raise ValueError(f"Could not load {folder}/{filename}: {type(e).__name__}: {e}") from e
+
+
+async def load_model(folder):
+    ini = await getFile(folder, "DataML_DF.ini", False)
+    dP = Conf(ini)
+    return dP, await load_pickle(folder, dP.modelName)
+
+
+async def load_prediction_inputs(folder):
+    dP, df = await load_model(folder)
+    features = await getFile(folder, "config.txt", False)
+    norm = await load_pickle(folder, dP.norm_file) if dP.normalize else None
+    le = None if dP.regressor else await load_pickle(folder, dP.model_le)
+    try:
+        ad_model = await load_pickle(folder, dP.model_ad)
+    except ValueError:
+        # The applicability-domain model is optional.
+        ad_model = None
+    return dP, df, features, norm, le, ad_model
+
+
 async def getModel(event):
     global df
     document.querySelector("#button").disabled = True
@@ -153,28 +182,14 @@ async def getModel(event):
     output_div.innerHTML = "Loading ML model..."
     folder = document.querySelector("#model").value
     try:
-        ini = await getFile(folder, "DataML_DF.ini", False)
-        dP = Conf(ini)
-        modelPkl = await getFile(folder, dP.modelName, True)
-        df = pickle.loads(modelPkl)
-    except pickle.UnpicklingError as e:
-        error_msg = f"Error unpickling model '{folder}': {e}"
-        print(error_msg)
-        if output_div: output_div.innerHTML = error_msg
-        return # Stop further execution for this model load
-    except MemoryError as e:
-        error_msg = f"MemoryError loading model '{folder}': {e}"
-        print(error_msg)
-        if output_div: output_div.innerHTML = error_msg
-        return
+        _, df = await load_model(folder)
     except Exception as e:
-        error_msg = f"Generic error loading model '{folder}': {type(e).__name__} - {e}"
-        print(error_msg)
-        if output_div: output_div.innerHTML = error_msg
+        output_div.innerText = str(e)
         return
+    finally:
+        document.querySelector("#model").disabled = False
     output_div.innerHTML = ""
     document.querySelector("#button").disabled = False
-    document.querySelector("#model").disabled = False
     document.getElementById("inputFile").disabled = False
 
 async def singlePredict(event):
@@ -182,17 +197,11 @@ async def singlePredict(event):
     output_div.innerHTML = "Please wait..."
 
     folder = document.querySelector("#model").value
-    ini = await getFile(folder, "DataML_DF.ini", False)
-    features = await getFile(folder, "config.txt", False)
-    dP = Conf(ini)
-
-    # Use this when opening modelPkl here.
-    modelPkl = await getFile(folder, dP.modelName, True)
-    df = pickle.loads(modelPkl)
-
-    # Use this when opening modelPkl in JS
-    #import js
-    #df = pickle.loads(js.modelPkl.to_py())
+    try:
+        dP, df, features, norm, le, ad_model = await load_prediction_inputs(folder)
+    except Exception as e:
+        output_div.innerText = str(e)
+        return
 
     R = []
     for i in range(len(features.split(','))):
@@ -203,16 +212,7 @@ async def singlePredict(event):
     output = '============================\n '
 
     if dP.normalize:
-        normPkl = await getFile(folder, dP.norm_file, True)
-        norm = pickle.loads(normPkl)
         R = norm.transform_valid_data(R)
-        
-    try:
-        model_ad = await getFile(folder, dP.model_ad, True)
-        ad_model = pickle.loads(model_ad)
-        print("ad_model loaded")
-    except:
-        ad_model = None
     
     ad_tag = ""
     if ad_model is not None:
@@ -232,8 +232,6 @@ async def singlePredict(event):
         proba = ""
         output += folder[:5] +" = " + str(pred[0])[:5]
     else:
-        lePkl = await getFile(folder, dP.model_le, True)
-        le = pickle.loads(lePkl)
         pred = le.inverse_transform_bulk(df.predict(R))
         pred_classes = le.inverse_transform_bulk(df.classes_)
         proba = df.predict_proba(R)
@@ -259,27 +257,23 @@ async def singlePredict(event):
 
 
 async def batchPredict(event):
+    picker = document.getElementById("inputFile")
+    inputFile = picker.files.item(0)
+    if not inputFile:
+        return
+    # Keep the File, but let the user select it again after a failed load.
+    picker.value = ""
     output_div = document.querySelector("#output")
     output_div.innerHTML = "Please wait..."
+    document.getElementById("download-area").innerHTML = ""
 
     folder = document.querySelector("#model").value
-    ini = await getFile(folder, "DataML_DF.ini", False)
-    features = await getFile(folder, "config.txt", False)
-    dP = Conf(ini)
+    try:
+        dP, df, features, norm, le, ad_model = await load_prediction_inputs(folder)
+    except Exception as e:
+        output_div.innerText = str(e)
+        return False
 
-    # Use this when opening modelPkl here.
-    modelPkl = await getFile(folder, dP.modelName, True)
-    df = pickle.loads(modelPkl)
-
-    # Use this when opening modelPkl in JS
-    #import js
-    #df = pickle.loads(js.modelPkl.to_py())
-
-    if dP.normalize:
-        normPkl = await getFile(folder, dP.norm_file, True)
-        norm = pickle.loads(normPkl)
-
-    inputFile = document.getElementById("inputFile").files.item(0)
     array_buf = await inputFile.arrayBuffer()
     file_bytes = array_buf.to_bytes()
     csv_file = BytesIO(file_bytes)
@@ -299,7 +293,6 @@ async def batchPredict(event):
         print(f"An unexpected error occurred while checking '{inputFile.name}': {e}")
         output_div.innerText = output
         return False
-    document.getElementById('inputFile').value = ''
 
     if len(features.split(',')) != dataDf.shape[0]:
         output = ' Please choose the right model for this file. \n'
@@ -315,18 +308,8 @@ async def batchPredict(event):
 	['Model',folder,'']])
     if dP.regressor:
         summaryFile = np.vstack((summaryFile,['Sample','Predicted Value','']))
-        le = None
     else:
-        with open(dP.model_le, "rb") as f:
-            le = pickle.load(f)
         summaryFile = np.vstack((summaryFile,['Sample','Predicted Value','Probability %']))
-
-    try:
-        model_ad = await getFile(folder, dP.model_ad, True)
-        ad_model = pickle.loads(model_ad)
-        print("ad_model loaded")
-    except:
-        ad_model = None
 
     for i in range(1,dataDf.shape[1]):
         R = np.array([dataDf.iloc[:,i].tolist()], dtype=float)
@@ -363,8 +346,6 @@ async def batchPredict(event):
             output += "\n " + dataDf.columns[i] + " = "  + str(pred[0])[:5] + " \t " + ood_tag
             summaryFile = np.vstack((summaryFile,[dataDf.columns[i],pred[0],'']))
         else:
-            lePkl = await getFile(folder, dP.model_le, True)
-            le = pickle.loads(lePkl)
             pred = le.inverse_transform_bulk(df.predict(R))
             pred_classes = le.inverse_transform_bulk(df.classes_)
             proba = df.predict_proba(R)
